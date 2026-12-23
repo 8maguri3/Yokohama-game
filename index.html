@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102a43">
+  <title>横浜大戦争 — 勢力図</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="game-shell">
+    <section id="title-screen" class="title-screen" aria-labelledby="title-heading">
+      <header class="title-header">
+        <p class="eyebrow">YOKOHAMA • 18 DISTRICTS</p>
+        <h1 id="title-heading">横浜大戦争</h1>
+      </header>
+      <div class="title-panel">
+        <div class="title-emblem" aria-hidden="true">18</div>
+        <p class="eyebrow">THE CITY IS DIVIDED</p>
+        <h2>横浜18区の統一を目指せ</h2>
+        <p class="title-copy">率いる区をひとつ選び、残る17区と勢力を競います。</p>
+        <div class="game-settings">
+          <label>シナリオ
+            <select id="scenario-select">
+              <option value="independent">全区独立</option>
+              <option value="recession">不況</option>
+              <option value="economic">経済覇権</option>
+              <option value="weak">弱小勢力</option>
+              <option value="two">二大勢力</option>
+              <option value="random">ランダム勢力配置</option>
+            </select>
+          </label>
+          <label>難易度
+            <select id="difficulty-select">
+              <option value="easy">簡単</option>
+              <option value="normal" selected>普通</option>
+              <option value="hard">難しい</option>
+            </select>
+          </label>
+          <label>CPU強さ
+            <select id="cpu-strength-select">
+              <option value="weak">弱い</option>
+              <option value="normal" selected>標準</option>
+              <option value="strong">強い</option>
+            </select>
+          </label>
+        </div>
+        <div class="title-actions">
+          <button id="begin-selection" class="primary-action" type="button">ゲーム開始</button>
+          <button id="toggle-description" class="secondary-action" type="button" aria-expanded="false" aria-controls="game-description">ゲーム説明</button>
+          <button id="load-game" class="secondary-action load-action" type="button" disabled aria-describedby="load-hint">ロード</button>
+        </div>
+        <p id="load-hint" class="load-hint">セーブデータがない場合はロードできません。</p>
+        <div id="game-description" class="game-description" hidden>
+          <p>横浜市の18区から自分の勢力を選んでスタートします。各区の人口・資金・経済力・軍事力・支持率を確認して、率いる区を決めましょう。</p>
+        </div>
+      </div>
+      <footer class="title-footer">ローカルプレイ • 起動時の外部通信なし</footer>
+    </section>
+
+    <section id="game-screen" aria-label="ゲーム画面" hidden>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">YOKOHAMA • 18 DISTRICTS</p>
+        <h1>横浜大戦争</h1>
+      </div>
+      <div class="topbar-status">
+        <div id="month-badge" class="month-badge" aria-label="ゲーム内年月" hidden>
+          <span id="game-date">2026年1月</span>
+        </div>
+        <div id="phase-badge" class="turn-badge" aria-label="プレイヤー勢力選択">
+          <span class="turn-dot"></span>
+          <span id="phase-badge-text">区を選択</span>
+        </div>
+        <div id="action-points-badge" class="month-badge" hidden>行動P 2/2</div>
+      </div>
+    </header>
+
+    <nav id="game-tabs" class="game-tabs" aria-label="ゲーム画面切り替え" hidden>
+      <button type="button" class="game-tab is-active" data-tab="map">地図</button>
+      <button type="button" class="game-tab" data-tab="domestic">内政</button>
+      <button type="button" class="game-tab" data-tab="diplomacy">外交</button>
+      <button type="button" class="game-tab" data-tab="military">軍事</button>
+      <button type="button" class="game-tab" data-tab="statistics">統計</button>
+      <button type="button" class="game-tab" data-tab="news">ニュース</button>
+      <button type="button" class="game-tab" data-tab="timeline">年表</button>
+    </nav>
+
+    <section class="intro" aria-labelledby="map-heading">
+      <div>
+        <p class="eyebrow">THE CITY IS DIVIDED</p>
+        <h2 id="map-heading">プレイヤー勢力を選択</h2>
+        <p id="phase-copy" class="intro-copy">地図から1区を選び、初期ステータスを確認してください。</p>
+      </div>
+      <div class="independent-count"><strong id="district-count">18</strong><span id="district-count-label">独立勢力</span></div>
+    </section>
+
+    <section class="map-layout" aria-label="勢力図と選択区の情報">
+      <div class="map-card">
+        <div class="map-card-heading">
+          <span>YOKOHAMA / KANAGAWA</span>
+          <span id="map-caption" class="map-caption">各行政区が1勢力</span>
+        </div>
+        <div class="map-viewport">
+          <svg id="district-map" viewBox="0 0 500 780" role="group" aria-labelledby="svg-title svg-description">
+            <title id="svg-title">横浜市18区の勢力図</title>
+            <desc id="svg-description">横浜市18区の実際の行政区域をもとにした地図です。各区を選択すると詳細を確認できます。</desc>
+            <rect class="map-water" x="0" y="0" width="500" height="780" rx="18"></rect>
+            <g id="district-layer"></g>
+          </svg>
+        </div>
+        <div class="map-legend">
+          <span class="legend-swatch"></span>
+          <span id="district-legend-label">独立勢力</span>
+          <span id="player-legend" class="player-legend" hidden>プレイヤー勢力</span>
+          <span class="legend-separator"></span>
+          <span>区をクリックして情報を表示</span>
+          <span class="legend-separator"></span>
+          <a href="https://nlftp.mlit.go.jp/ksj/gml/datalist/KsjTmplt-N03-2026.html" target="_blank" rel="noopener noreferrer">国土数値情報 行政区域データ（2026・CC BY 4.0）</a>
+          <span>座標変換・簡略化して使用</span>
+        </div>
+      </div>
+
+      <aside class="detail-card" aria-live="polite" aria-labelledby="detail-name">
+        <div class="detail-topline">
+          <span class="detail-kicker">DISTRICT INTEL</span>
+          <span class="faction-status"><i></i><span id="faction-status-text">未選択</span></span>
+        </div>
+        <p class="detail-prefecture">神奈川県 横浜市</p>
+        <h3 id="detail-name">区を選択</h3>
+        <p id="detail-hint" class="detail-hint">勢力図から区を選ぶと、初期ステータスが表示されます。</p>
+        <dl id="district-stats" class="stats-list" hidden>
+          <div><dt>人口</dt><dd><span id="stat-population">—</span><small>万人</small></dd></div>
+          <div><dt>資金</dt><dd><span id="stat-funds">—</span><small>G</small></dd></div>
+          <div><dt>経済力</dt><dd><span id="stat-economy">—</span><small>/ 100</small></dd></div>
+          <div><dt>軍事力</dt><dd><span id="stat-military">—</span><small>/ 100</small></dd></div>
+          <div><dt>支持率</dt><dd><span id="stat-support">—</span><small>%</small></dd></div>
+          <div><dt>発展度</dt><dd><span id="stat-development">—</span><small>/ 100</small></dd></div>
+          <div><dt>安定度</dt><dd><span id="stat-stability">—</span><small>/ 100</small></dd></div>
+          <div><dt>交通力</dt><dd><span id="stat-transport">—</span><small>/ 100</small></dd></div>
+          <div><dt>固有能力</dt><dd id="stat-trait">—</dd></div>
+          <div><dt>月間収入見込</dt><dd><span id="stat-monthly-income">—</span><small>G/月</small></dd></div>
+        </dl>
+        <section id="relationship-panel" class="relationship-panel" aria-label="外交関係" hidden>
+          <h4>外交関係</h4>
+          <div class="friendship-row"><span>友好度</span><strong><span id="friendship-value">50</span><small>/ 100</small></strong></div>
+          <div class="friendship-meter" role="progressbar" aria-label="友好度" aria-valuemin="0" aria-valuemax="100">
+            <span id="friendship-meter-fill"></span>
+          </div>
+          <p id="relationship-status" class="relationship-status"></p>
+        </section>
+        <section id="finance-history-panel" class="income-history" aria-label="収支履歴" hidden>
+          <h4>収支履歴</h4>
+          <ol id="finance-history-list"></ol>
+        </section>
+        <button id="start-game" class="primary-action start-game-action" type="button" disabled hidden>区を選択してください</button>
+        <p id="detail-footer" class="detail-footer"><span class="footer-mark">◎</span> <span id="detail-footer-text">初期状態では全18区が独立</span></p>
+      </aside>
+    </section>
+
+    <section id="domestic-panel" class="domestic-panel" aria-labelledby="domestic-heading" hidden>
+      <div class="domestic-heading">
+        <div>
+          <p class="eyebrow">THIS MONTH'S ACTION</p>
+          <h3 id="domestic-heading">今月の行動</h3>
+        </div>
+        <p id="action-message" class="action-message">行動を1つ選んでください。</p>
+      </div>
+      <div id="domestic-actions" class="domestic-actions"></div>
+    </section>
+
+    <section id="diplomacy-panel" class="diplomacy-panel" aria-labelledby="diplomacy-heading" hidden>
+      <div class="domestic-heading">
+        <div>
+          <p class="eyebrow">DIPLOMACY</p>
+          <h3 id="diplomacy-heading">外交</h3>
+        </div>
+        <p id="diplomacy-message" class="action-message">地図から外交相手を選択してください。</p>
+      </div>
+      <div id="diplomacy-actions" class="diplomacy-actions"></div>
+    </section>
+
+    <section id="invasion-panel" class="invasion-panel" aria-labelledby="invasion-heading" hidden>
+      <div class="domestic-heading">
+        <div>
+          <p class="eyebrow">WARFARE</p>
+          <h3 id="invasion-heading">侵攻・戦闘</h3>
+        </div>
+        <p id="invasion-message" class="action-message"></p>
+      </div>
+      <div class="invasion-actions">
+        <button id="invasion-action" class="domestic-action" type="button" disabled>
+          <span class="domestic-action-name">選択した区へ侵攻</span>
+          <span id="invasion-effect" class="domestic-action-effect">自動戦闘</span>
+          <span id="invasion-cost" class="domestic-action-cost"></span>
+          <span id="invasion-status" class="domestic-action-status"></span>
+        </button>
+      </div>
+    </section>
+
+    <section id="action-history-section" class="action-history-section" aria-label="行動履歴" hidden>
+      <div class="action-history-column">
+        <div class="domestic-heading">
+          <div>
+            <p class="eyebrow">PLAYER TURN</p>
+            <h3>自分の行動履歴</h3>
+          </div>
+        </div>
+        <ol id="player-log-list" class="action-log-list"></ol>
+      </div>
+      <div id="cpu-log-panel" class="action-history-column cpu-log-panel" aria-labelledby="cpu-log-heading">
+        <div class="domestic-heading">
+          <div>
+            <p class="eyebrow">CPU TURN</p>
+            <h3 id="cpu-log-heading">CPUの行動履歴</h3>
+          </div>
+        </div>
+        <ol id="cpu-log-list" class="action-log-list cpu-log-list"></ol>
+      </div>
+    </section>
+
+    <section id="news-panel" class="news-panel" aria-labelledby="news-heading" hidden>
+      <div class="domestic-heading">
+        <div><p class="eyebrow">NEWS</p><h3 id="news-heading">今月のニュース</h3></div>
+      </div>
+      <ol id="news-list" class="action-log-list"></ol>
+    </section>
+
+    <section id="timeline-panel" class="timeline-panel" aria-labelledby="timeline-heading" hidden>
+      <div class="domestic-heading">
+        <div><p class="eyebrow">TIMELINE</p><h3 id="timeline-heading">年表</h3></div>
+      </div>
+      <ol id="timeline-list" class="action-log-list"></ol>
+    </section>
+
+    <section id="intervention-panel" class="intervention-panel" role="dialog" aria-modal="true" aria-labelledby="intervention-heading" aria-describedby="intervention-copy" hidden>
+      <div>
+        <p class="eyebrow">ALLIED DEFENSE</p>
+        <h3 id="intervention-heading">同盟国が攻撃されています</h3>
+        <p id="intervention-copy" class="intervention-copy"></p>
+      </div>
+      <div class="intervention-actions">
+        <button id="join-intervention" class="primary-action" type="button">参戦する</button>
+        <button id="decline-intervention" class="secondary-action" type="button">参戦しない</button>
+      </div>
+    </section>
+
+    <section id="turn-controls" class="turn-controls" aria-label="ターン進行" hidden>
+      <div>
+        <p class="eyebrow">MONTHLY SETTLEMENT</p>
+        <p id="turn-message" class="turn-message">次の月へ進むと、全18勢力が月間収入を得ます。</p>
+      </div>
+      <div class="save-controls">
+        <button id="manual-save" class="secondary-action" type="button">手動保存</button>
+        <button id="advance-month" class="primary-action" type="button">次の月へ</button>
+      </div>
+    </section>
+
+    <section id="game-result-panel" class="game-result-panel" aria-live="polite" hidden>
+      <p id="game-result-kicker" class="eyebrow">GAME RESULT</p>
+      <h2 id="game-result-title">ゲーム終了</h2>
+      <p id="game-result-copy" class="game-result-copy"></p>
+      <button id="return-title" class="primary-action" type="button">タイトルへ戻る</button>
+    </section>
+
+    <footer class="page-footer">
+      <span>横浜大戦争</span>
+      <span>ローカルプレイ • 起動時の外部通信なし</span>
+    </footer>
+    </section>
+  </main>
+  <script src="js/data.js"></script>
+  <script src="js/map-data.js"></script>
+  <script src="js/game.js"></script>
+  <script src="js/diplomacy.js"></script>
+  <script src="js/cpu.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

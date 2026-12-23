@@ -161,6 +161,14 @@ body {
   color: #fff;
 }
 
+#game-screen[data-active-tab="statistics"] .map-layout {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#game-screen[data-active-tab="statistics"] .map-card {
+  display: none;
+}
+
 .primary-action,
 .secondary-action {
   min-height: 46px;
@@ -710,7 +718,7 @@ body {
 
 .domestic-actions {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 10px;
 }
 

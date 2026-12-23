@@ -8,6 +8,7 @@
   var titleScreen = document.getElementById("title-screen");
   var gameScreen = document.getElementById("game-screen");
   var mode = "title";
+  var activeTab = "map";
   var selectedDistrictId = null;
   var playerDistrictId = null;
   var gameState = null;
@@ -218,6 +219,7 @@
       renderPlayerLog();
       renderCpuLog([]);
       renderNews();
+      setActiveTab("domestic");
       if (gameState.cpuTurnProgress && gameState.cpuTurnProgress.pending) {
         renderIntervention(gameState.cpuTurnProgress.pending);
         document.getElementById("phase-copy").textContent =
@@ -401,8 +403,6 @@
   function renderCpuLog(actions) {
     var panel = document.getElementById("cpu-log-panel");
     var list = document.getElementById("cpu-log-list");
-    var historySection = document.getElementById("action-history-section");
-    historySection.hidden = false;
     panel.hidden = false;
     if (!gameState.cpuActionLog) {
       gameState.cpuActionLog = [];
@@ -432,6 +432,7 @@
       list.appendChild(item);
     });
     renderNews();
+    updateActionHistoryVisibility();
     if (!actions || !actions.length) {
       return;
     }
@@ -452,32 +453,36 @@
   }
 
   function renderNews() {
-    var newsPanel = document.getElementById("news-panel");
-    var timelinePanel = document.getElementById("timeline-panel");
     var newsList = document.getElementById("news-list");
     var timelineList = document.getElementById("timeline-list");
     if (!gameState.news) gameState.news = [];
     if (!gameState.timeline) gameState.timeline = [];
-    newsPanel.hidden = gameState.news.length === 0;
-    timelinePanel.hidden = gameState.timeline.length === 0;
     newsList.textContent = "";
     gameState.news.slice(0, 30).forEach(function (entry) {
       var item = document.createElement("li");
       item.textContent = entry.year + "年" + entry.month + "月 " + entry.text;
       newsList.appendChild(item);
     });
+    if (!gameState.news.length) {
+      var emptyNews = document.createElement("li");
+      emptyNews.textContent = "ニュースはまだありません。";
+      newsList.appendChild(emptyNews);
+    }
     timelineList.textContent = "";
     gameState.timeline.slice(0, 100).forEach(function (entry) {
       var item = document.createElement("li");
       item.textContent = entry.year + "年" + entry.month + "月 " + entry.text;
       timelineList.appendChild(item);
     });
+    if (!gameState.timeline.length) {
+      var emptyTimeline = document.createElement("li");
+      emptyTimeline.textContent = "年表に記録された出来事はまだありません。";
+      timelineList.appendChild(emptyTimeline);
+    }
   }
 
   function renderPlayerLog() {
     var list = document.getElementById("player-log-list");
-    var historySection = document.getElementById("action-history-section");
-    historySection.hidden = false;
     if (!gameState.playerActionLog) {
       gameState.playerActionLog = [];
     }
@@ -487,6 +492,14 @@
       item.textContent = entry.year + "年" + entry.month + "月 " + entry.text;
       list.appendChild(item);
     });
+    updateActionHistoryVisibility();
+  }
+
+  function updateActionHistoryVisibility() {
+    var hasEntries = gameState &&
+      ((gameState.playerActionLog || []).length || (gameState.cpuActionLog || []).length);
+    document.getElementById("action-history-section").hidden =
+      activeTab !== "domestic" || !hasEntries;
   }
 
   function addPlayerLog(text) {
@@ -531,6 +544,11 @@
     document.getElementById("action-history-section").hidden = true;
     document.getElementById("intervention-panel").hidden = true;
     document.getElementById("turn-controls").hidden = true;
+    document.getElementById("game-tabs").hidden = true;
+    document.querySelector(".intro").hidden = true;
+    document.querySelector(".map-layout").hidden = true;
+    document.getElementById("news-panel").hidden = true;
+    document.getElementById("timeline-panel").hidden = true;
     document.getElementById("phase-copy").textContent =
       status === "victory" ? "横浜18区の統一を達成しました。" : "プレイヤー勢力の領土がなくなりました。";
     if (status === "victory") {
@@ -583,6 +601,26 @@
       });
       container.appendChild(button);
     });
+
+    var waitButton = document.createElement("button");
+    waitButton.type = "button";
+    waitButton.className = "domestic-action wait-action";
+    var waitName = document.createElement("span");
+    waitName.className = "domestic-action-name";
+    waitName.textContent = "静観して次の月へ";
+    var waitEffect = document.createElement("span");
+    waitEffect.className = "domestic-action-effect";
+    waitEffect.textContent = "行動せず、月を進める";
+    var waitStatus = document.createElement("span");
+    waitStatus.className = "domestic-action-status";
+    waitStatus.textContent = "費用なし";
+    waitButton.appendChild(waitName);
+    waitButton.appendChild(waitEffect);
+    waitButton.appendChild(waitStatus);
+    waitButton.addEventListener("click", function () {
+      advanceMonth("静観しました", true);
+    });
+    container.appendChild(waitButton);
 
     if (gameState.playerActionUsed) {
       actionMessage.textContent = "今月の行動は完了しました。次の月へ進めます。";
@@ -645,19 +683,22 @@
   }
 
   function renderInvasionActions() {
-    var panel = document.getElementById("invasion-panel");
     var target = getOwnerFaction(selectedDistrictId);
     var territory = districts.find(function (district) {
       return district.id === selectedDistrictId;
     });
+    var button = document.getElementById("invasion-action");
     if (!target || !territory || target.id === playerDistrictId) {
-      panel.hidden = true;
+      document.getElementById("invasion-message").textContent = target
+        ? "自勢力の区です。地図から侵攻先を選択してください。"
+        : "地図から侵攻先を選択してください。";
+      document.getElementById("invasion-cost").textContent = "";
+      document.getElementById("invasion-status").textContent = "";
+      button.disabled = true;
       return;
     }
 
-    panel.hidden = false;
     var option = window.YOKOHAMA_GAME.getInvasionOption(gameState, territory.id, mapData);
-    var button = document.getElementById("invasion-action");
     document.getElementById("invasion-message").textContent =
       territory.name + "（" + target.name + "勢力）";
     document.getElementById("invasion-cost").textContent =
@@ -823,10 +864,12 @@
       "行動ポイントは各月2です。ポイントを使い切るか、手動で月を進めます。";
     document.getElementById("action-history-section").hidden = true;
     updateDetails(playerDistrict);
+    renderNews();
+    setActiveTab("domestic");
     saveGame(false);
   }
 
-  function advanceMonth(actionSummary) {
+  function advanceMonth(actionSummary, allowNoAction) {
     if (mode !== "playing" || !gameState) {
       return;
     }
@@ -852,7 +895,10 @@
       return;
     }
 
-    var result = window.YOKOHAMA_GAME.advanceMonth(gameState, !hasAvailableAction());
+    var result = window.YOKOHAMA_GAME.advanceMonth(
+      gameState,
+      Boolean(allowNoAction) || !hasAvailableAction()
+    );
     var expiredTreaties = window.YOKOHAMA_DIPLOMACY.advanceMonth(gameState);
     var settledLabel = result.settledYear + "年" + result.settledMonth + "月";
     var nextLabel = result.nextYear + "年" + result.nextMonth + "月";
@@ -934,6 +980,26 @@
     updateDetails(currentDistrict);
   }
 
+  function setActiveTab(tabId) {
+    activeTab = tabId;
+    gameScreen.setAttribute("data-active-tab", activeTab);
+    document.querySelectorAll(".game-tab").forEach(function (tab) {
+      var isActive = tab.getAttribute("data-tab") === activeTab;
+      tab.classList.toggle("is-active", isActive);
+      tab.setAttribute("aria-pressed", String(isActive));
+    });
+
+    document.querySelector(".intro").hidden = tabId !== "map";
+    document.querySelector(".map-layout").hidden =
+      ["map", "diplomacy", "military", "statistics"].indexOf(tabId) === -1;
+    document.getElementById("domestic-panel").hidden = tabId !== "domestic";
+    document.getElementById("diplomacy-panel").hidden = tabId !== "diplomacy";
+    document.getElementById("invasion-panel").hidden = tabId !== "military";
+    document.getElementById("news-panel").hidden = tabId !== "news";
+    document.getElementById("timeline-panel").hidden = tabId !== "timeline";
+    updateActionHistoryVisibility();
+  }
+
   document.getElementById("begin-selection").addEventListener("click", beginSelection);
   document.getElementById("start-game").addEventListener("click", startGame);
   document.getElementById("load-game").addEventListener("click", loadGame);
@@ -952,22 +1018,7 @@
   });
   document.querySelectorAll(".game-tab").forEach(function (tab) {
     tab.addEventListener("click", function () {
-      document.querySelectorAll(".game-tab").forEach(function (item) {
-        item.classList.toggle("is-active", item === tab);
-      });
-      var targetId = {
-        map: "map-heading",
-        domestic: "domestic-panel",
-        diplomacy: "diplomacy-panel",
-        military: "invasion-panel",
-        statistics: "district-stats",
-        news: "news-panel",
-        timeline: "timeline-panel"
-      }[tab.getAttribute("data-tab")];
-      var target = document.getElementById(targetId);
-      if (target) {
-        target.scrollIntoView({ behavior: "smooth", block: "start" });
-      }
+      setActiveTab(tab.getAttribute("data-tab"));
     });
   });
   document.getElementById("return-title").addEventListener("click", function () {

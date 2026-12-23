@@ -9,6 +9,12 @@
   var gameScreen = document.getElementById("game-screen");
   var mode = "title";
   var activeTab = "map";
+  var onlineSetupMode = null;
+  var onlineRoomCode = null;
+  var onlineRoom = null;
+  var onlinePollTimer = null;
+  var onlineResolving = false;
+  var onlineSubmitting = false;
   var selectedDistrictId = null;
   var playerDistrictId = null;
   var gameState = null;
@@ -75,6 +81,12 @@
         savedAt: new Date().toISOString(),
         playerDistrictId: playerDistrictId,
         selectedDistrictId: selectedDistrictId,
+        onlineRoom: onlineRoom ? {
+          code: onlineRoom.code,
+          role: onlineRoom.role,
+          factionId: onlineRoom.factionId,
+          hostFactionId: onlineRoom.hostFactionId
+        } : null,
         state: gameState
       };
       window.localStorage.setItem(SAVE_KEY, JSON.stringify(saveData));
@@ -171,6 +183,17 @@
         })
         ? saveData.selectedDistrictId
         : playerDistrictId;
+      if (saveData.onlineRoom && saveData.onlineRoom.code) {
+        onlineRoom = {
+          code: saveData.onlineRoom.code,
+          role: saveData.onlineRoom.role,
+          factionId: playerDistrictId,
+          hostFactionId: saveData.onlineRoom.hostFactionId,
+          userId: null,
+          turn: gameState.turn,
+          orders: {}
+        };
+      }
       mode = "playing";
       titleScreen.hidden = true;
       gameScreen.hidden = false;
@@ -231,6 +254,9 @@
         return district.id === selectedDistrictId;
       }));
       saveGame(false);
+      if (saveData.onlineRoom && saveData.onlineRoom.code) {
+        restoreOnlineRoom(saveData.onlineRoom);
+      }
     } catch (error) {
       window.localStorage.removeItem(SAVE_KEY);
       window.localStorage.removeItem(LEGACY_SAVE_KEY);
@@ -359,7 +385,10 @@
     if (mode === "selecting") {
       startButton.hidden = false;
       startButton.disabled = false;
-      startButton.textContent = district.name + "で開始";
+      startButton.textContent = district.name + (
+        onlineSetupMode === "create" ? "で部屋を作成" :
+          onlineSetupMode === "join" ? "で参加" : "で開始"
+      );
     } else {
       startButton.hidden = true;
     }
@@ -575,7 +604,8 @@
       var button = document.createElement("button");
       button.type = "button";
       button.className = "domestic-action";
-      button.disabled = !option.available;
+      button.disabled = !option.available ||
+        (onlineRoom && (!onlineRoom.guestFactionId || hasSubmittedOnlineOrder()));
       button.title = option.reason;
       button.setAttribute("data-domestic-action", option.id);
 
@@ -617,12 +647,30 @@
     waitButton.appendChild(waitName);
     waitButton.appendChild(waitEffect);
     waitButton.appendChild(waitStatus);
+    waitButton.disabled = Boolean(onlineRoom &&
+      (!onlineRoom.guestFactionId || hasSubmittedOnlineOrder()));
     waitButton.addEventListener("click", function () {
-      advanceMonth("静観しました", true);
+      if (onlineRoom) {
+        submitOnlineOrder({ type: "wait" });
+      } else {
+        advanceMonth("静観しました", true);
+      }
     });
     container.appendChild(waitButton);
 
-    if (gameState.playerActionUsed) {
+    if (onlineRoom && !onlineRoom.guestFactionId) {
+      actionMessage.textContent = "友人が部屋に参加するまでお待ちください。";
+      advanceButton.disabled = true;
+      advanceButton.textContent = "相手の参加待ち";
+    } else if (onlineRoom && hasSubmittedOnlineOrder()) {
+      actionMessage.textContent = "行動を送信しました。相手の行動を待っています。";
+      advanceButton.disabled = true;
+      advanceButton.textContent = "相手の行動待ち";
+    } else if (onlineRoom) {
+      actionMessage.textContent = "今月の行動を1つ選んで送信してください。";
+      advanceButton.disabled = false;
+      advanceButton.textContent = "静観を送信";
+    } else if (gameState.playerActionUsed) {
       actionMessage.textContent = "今月の行動は完了しました。次の月へ進めます。";
       advanceButton.disabled = false;
       advanceButton.textContent = "次の月へ";
@@ -655,6 +703,8 @@
       button.type = "button";
       button.className = "domestic-action diplomacy-action";
       button.disabled = !option.available;
+      button.disabled = button.disabled ||
+        Boolean(onlineRoom && (!onlineRoom.guestFactionId || hasSubmittedOnlineOrder()));
       button.title = option.reason;
       button.setAttribute("data-diplomacy-action", option.id);
 
@@ -706,11 +756,17 @@
     document.getElementById("invasion-status").textContent =
       option.available ? "今月の行動に使用" : option.reason;
     button.disabled = !option.available;
+    button.disabled = button.disabled ||
+      Boolean(onlineRoom && (!onlineRoom.guestFactionId || hasSubmittedOnlineOrder()));
     button.title = option.reason;
   }
 
   function performDomesticAction(actionId) {
     if (mode !== "playing" || !gameState) {
+      return;
+    }
+    if (onlineRoom) {
+      submitOnlineOrder({ type: "domestic", actionId: actionId });
       return;
     }
 
@@ -738,6 +794,14 @@
     if (mode !== "playing" || !gameState) {
       return;
     }
+    if (onlineRoom) {
+      submitOnlineOrder({
+        type: "diplomacy",
+        targetId: targetId,
+        actionId: actionId
+      });
+      return;
+    }
 
     var result = window.YOKOHAMA_DIPLOMACY.applyAction(gameState, targetId, actionId);
     var target = gameState.factions.find(function (faction) {
@@ -761,6 +825,13 @@
 
   function performInvasion() {
     if (mode !== "playing" || !gameState) {
+      return;
+    }
+    if (onlineRoom) {
+      submitOnlineOrder({
+        type: "invasion",
+        territoryId: selectedDistrictId
+      });
       return;
     }
 
@@ -830,6 +901,11 @@
       return;
     }
 
+    if (onlineSetupMode) {
+      startOnlineGame(selectedDistrictId);
+      return;
+    }
+
     playerDistrictId = selectedDistrictId;
     var scenario = document.getElementById("scenario-select").value;
     var difficulty = document.getElementById("difficulty-select").value;
@@ -840,6 +916,10 @@
       cpuStrength: cpuStrength
     });
     mode = "playing";
+    finishStartingGame();
+  }
+
+  function finishStartingGame() {
     var playerDistrict = gameState.factions.find(function (item) {
       return item.id === playerDistrictId;
     });
@@ -860,13 +940,508 @@
     document.getElementById("domestic-panel").hidden = false;
     document.getElementById("diplomacy-panel").hidden = false;
     document.getElementById("turn-controls").hidden = false;
-    document.getElementById("turn-message").textContent =
-      "行動ポイントは各月2です。ポイントを使い切るか、手動で月を進めます。";
+    document.getElementById("turn-message").textContent = onlineRoom
+      ? "毎月1つ行動を選び、両者が送信すると月が進みます。"
+      : "行動ポイントは各月2です。ポイントを使い切るか、手動で月を進めます。";
     document.getElementById("action-history-section").hidden = true;
     updateDetails(playerDistrict);
     renderNews();
     setActiveTab("domestic");
+    renderOnlineStatus();
     saveGame(false);
+  }
+
+  function startOnlineGame(factionId) {
+    var startButton = document.getElementById("start-game");
+    startButton.disabled = true;
+    startButton.textContent = "オンライン接続中…";
+    document.getElementById("online-entry-message").textContent =
+      "オンライン部屋に接続しています。";
+
+    if (onlineSetupMode === "create") {
+      playerDistrictId = factionId;
+      gameState = window.YOKOHAMA_GAME.createState(districts, factionId, {
+        scenario: "independent",
+        difficulty: document.getElementById("difficulty-select").value,
+        cpuStrength: document.getElementById("cpu-strength-select").value
+      });
+      gameState.humanFactionIds = [factionId];
+      gameState.playerActionUsedByFaction = {};
+      gameState.actionPointsByFaction = {};
+      gameState.actionPointsByFaction[factionId] = gameState.actionPointsMax;
+
+      window.YOKOHAMA_ONLINE.createRoom(onlineRoomCode, factionId, gameState)
+        .then(function () {
+          return window.YOKOHAMA_ONLINE.getUserId();
+        })
+        .then(function (userId) {
+          onlineRoom = {
+            code: onlineRoomCode,
+            role: "host",
+            factionId: factionId,
+            userId: userId,
+            turn: gameState.turn,
+            orders: {}
+          };
+          onlineSetupMode = null;
+          mode = "playing";
+          finishStartingGame();
+          startOnlinePolling();
+        })
+        .catch(function (error) {
+          startButton.disabled = false;
+          startButton.textContent = "選択した区で開始";
+          showOnlineEntryMessage(error.message);
+        });
+      return;
+    }
+
+    window.YOKOHAMA_ONLINE.joinRoom(onlineRoomCode, factionId)
+      .then(function (room) {
+        return window.YOKOHAMA_ONLINE.getUserId().then(function (userId) {
+          return { room: room, userId: userId };
+        });
+      })
+      .then(function (result) {
+        gameState = result.room.game_state;
+        gameState.humanFactionIds = [result.room.host_faction, result.room.guest_faction];
+        gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
+        gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
+        gameState.actionPointsByFaction[result.room.guest_faction] =
+          gameState.actionPointsMax || 2;
+        playerDistrictId = factionId;
+        gameState.playerDistrictId = factionId;
+        gameState.actionPoints = gameState.actionPointsByFaction[factionId] ||
+          gameState.actionPointsMax || 2;
+        gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[factionId]);
+        selectedDistrictId = factionId;
+        onlineRoom = {
+          code: result.room.room_code,
+          role: "guest",
+          factionId: factionId,
+          hostFactionId: result.room.host_faction,
+          guestFactionId: factionId,
+          userId: result.userId,
+          turn: gameState.turn,
+          orders: result.room.orders || {}
+        };
+        onlineSetupMode = null;
+        mode = "playing";
+        finishStartingGame();
+        startOnlinePolling();
+      })
+      .catch(function (error) {
+        startButton.disabled = false;
+        startButton.textContent = "選択した区で開始";
+        showOnlineEntryMessage(error.message);
+      });
+  }
+
+  function showOnlineEntryMessage(message) {
+    document.getElementById("online-entry-message").textContent = message;
+    if (mode === "selecting") {
+      document.getElementById("phase-copy").textContent = message;
+    }
+  }
+
+  function isOnlineConfigured() {
+    var config = window.YOKOHAMA_SUPABASE_CONFIG;
+    return Boolean(config && config.url && config.anonKey);
+  }
+
+  function restoreOnlineRoom(savedRoom) {
+    window.YOKOHAMA_ONLINE.getUserId().then(function (userId) {
+      return window.YOKOHAMA_ONLINE.getRoom(savedRoom.code).then(function (room) {
+        if (room.host_id !== userId && room.guest_id !== userId) {
+          throw new Error("このブラウザーはオンライン対戦の参加者ではありません。");
+        }
+        playerDistrictId = room.host_id === userId
+          ? room.host_faction
+          : room.guest_faction;
+        gameState = room.game_state;
+        gameState.humanFactionIds = [room.host_faction, room.guest_faction].filter(Boolean);
+        gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
+        gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
+        gameState.actionPointsByFaction[playerDistrictId] =
+          gameState.actionPointsByFaction[playerDistrictId] || gameState.actionPointsMax || 2;
+        gameState.playerDistrictId = playerDistrictId;
+        gameState.actionPoints = gameState.actionPointsByFaction[playerDistrictId];
+        gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[playerDistrictId]);
+        onlineRoom = {
+          code: room.room_code,
+          role: room.host_id === userId ? "host" : "guest",
+          factionId: playerDistrictId,
+          hostFactionId: room.host_faction,
+          guestFactionId: room.guest_faction,
+          userId: userId,
+          turn: gameState.turn,
+          orders: room.orders || {}
+        };
+        selectedDistrictId = gameState.territoryOwners[selectedDistrictId]
+          ? selectedDistrictId
+          : playerDistrictId;
+        document.getElementById("game-date").textContent =
+          gameState.year + "年" + gameState.month + "月";
+        updateActionPoints();
+        updateDetails(districts.find(function (district) {
+          return district.id === selectedDistrictId;
+        }));
+        renderOnlineStatus();
+        saveGame(false);
+        startOnlinePolling();
+      });
+    }).catch(function (error) {
+      document.getElementById("turn-message").textContent =
+        "オンライン対戦に再接続できませんでした: " + error.message;
+    });
+  }
+
+  function createRoomCode() {
+    var alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+    var bytes = new Uint8Array(6);
+    window.crypto.getRandomValues(bytes);
+    return Array.prototype.map.call(bytes, function (byte) {
+      return alphabet[byte % alphabet.length];
+    }).join("");
+  }
+
+  function beginOnlineSelection(setupMode, roomCode) {
+    onlineSetupMode = setupMode;
+    onlineRoomCode = roomCode || createRoomCode();
+    beginSelection();
+    document.getElementById("map-heading").textContent = setupMode === "create"
+      ? "オンライン対戦の勢力を選択"
+      : "オンライン対戦に参加する勢力を選択";
+    document.getElementById("phase-copy").textContent = setupMode === "create"
+      ? "率いる区を選び、部屋を作成してください。部屋コードを友人に共有します。"
+      : "率いる区を選んで参加してください。相手と同じ区は選べません。";
+    document.getElementById("start-game").textContent =
+      "地図から勢力を選択してください";
+    document.getElementById("start-game").disabled = true;
+  }
+
+  function showOnlineMatchMessage(message) {
+    var panel = document.getElementById("online-match-status");
+    panel.hidden = !onlineRoom;
+    if (!onlineRoom) {
+      return;
+    }
+    document.getElementById("online-room-label").textContent =
+      "オンライン対戦 • 部屋コード " + onlineRoom.code;
+    document.getElementById("online-match-message").textContent = message;
+  }
+
+  function renderOnlineStatus() {
+    if (!onlineRoom) {
+      document.getElementById("online-match-status").hidden = true;
+      return;
+    }
+    if (!onlineRoom.guestFactionId) {
+      showOnlineMatchMessage("友人に部屋コードを共有してください。参加するまで行動できません。ホスト側の画面を開いたままにしてください。");
+      return;
+    }
+    var submitted = onlineRoom.orders || {};
+    var ownOrder = Boolean(submitted[onlineRoom.factionId]);
+    var otherFactionId = onlineRoom.role === "host"
+      ? onlineRoom.guestFactionId
+      : onlineRoom.hostFactionId;
+    var otherOrder = Boolean(submitted[otherFactionId]);
+    showOnlineMatchMessage(ownOrder
+      ? (otherOrder ? "両者の行動を確認しました。ホストが月を進めています。" : "行動を送信しました。相手の行動を待っています。")
+      : "今月の行動を1つ選んでください。相手の行動後、CPU勢力と月次処理が自動で進みます。");
+  }
+
+  function hasSubmittedOnlineOrder() {
+    return Boolean(onlineSubmitting || (onlineRoom && onlineRoom.orders &&
+      onlineRoom.orders[onlineRoom.factionId]));
+  }
+
+  function startOnlinePolling() {
+    if (onlinePollTimer) {
+      window.clearInterval(onlinePollTimer);
+    }
+    pollOnlineRoom();
+    onlinePollTimer = window.setInterval(pollOnlineRoom, 1800);
+  }
+
+  function pollOnlineRoom() {
+    if (!onlineRoom || onlineResolving || mode !== "playing") {
+      return;
+    }
+    window.YOKOHAMA_ONLINE.getRoom(onlineRoom.code).then(function (room) {
+      if (!onlineRoom || mode !== "playing") {
+        return;
+      }
+      if (room.status === "waiting") {
+        renderOnlineStatus();
+        return;
+      }
+      var isHost = room.host_id === onlineRoom.userId;
+      onlineRoom.role = isHost ? "host" : "guest";
+      onlineRoom.hostFactionId = room.host_faction;
+      onlineRoom.guestFactionId = room.guest_faction;
+      onlineRoom.orders = room.orders || {};
+      gameState.humanFactionIds = [room.host_faction, room.guest_faction];
+      gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
+      gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
+      gameState.actionPointsByFaction[room.host_faction] =
+        gameState.actionPointsByFaction[room.host_faction] || gameState.actionPointsMax || 2;
+      gameState.actionPointsByFaction[room.guest_faction] =
+        gameState.actionPointsByFaction[room.guest_faction] || gameState.actionPointsMax || 2;
+
+      if (room.game_state.turn !== onlineRoom.turn) {
+        gameState = room.game_state;
+        gameState.humanFactionIds = [room.host_faction, room.guest_faction];
+        gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
+        gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
+        playerDistrictId = onlineRoom.factionId;
+        gameState.playerDistrictId = playerDistrictId;
+        gameState.actionPoints = gameState.actionPointsByFaction[playerDistrictId] ||
+          gameState.actionPointsMax || 2;
+        gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[playerDistrictId]);
+        onlineRoom.turn = room.game_state.turn;
+        onlineRoom.orders = {};
+        selectedDistrictId = selectedDistrictId &&
+          gameState.territoryOwners[selectedDistrictId]
+          ? selectedDistrictId
+          : playerDistrictId;
+        document.getElementById("game-date").textContent =
+          gameState.year + "年" + gameState.month + "月";
+        updateActionPoints();
+        renderPlayerLog();
+        renderCpuLog([]);
+        renderNews();
+        updateDetails(districts.find(function (district) {
+          return district.id === selectedDistrictId;
+        }));
+        document.getElementById("turn-message").textContent =
+          "相手とCPUの行動が反映されました。";
+      }
+
+      renderOnlineStatus();
+      if (room.status === "finished") {
+        showOnlineGameResult();
+        return;
+      }
+      renderDomesticActions();
+      renderDiplomacyActions();
+      renderInvasionActions();
+      if (isHost && room.orders[room.host_faction] && room.orders[room.guest_faction]) {
+        resolveOnlineTurn(room);
+      }
+    }).catch(function (error) {
+      showOnlineMatchMessage("部屋の同期に失敗しました: " + error.message);
+    });
+  }
+
+  function resolveOnlineTurn(room) {
+    if (onlineResolving || room.game_state.turn !== onlineRoom.turn) {
+      return;
+    }
+    onlineResolving = true;
+    var resolvedState = JSON.parse(JSON.stringify(gameState));
+    resolvedState.humanFactionIds = [room.host_faction, room.guest_faction];
+    resolvedState.playerActionUsedByFaction = resolvedState.playerActionUsedByFaction || {};
+    resolvedState.actionPointsByFaction = resolvedState.actionPointsByFaction || {};
+
+    try {
+      var factionOrder = resolvedState.turn % 2 === 1
+        ? [room.host_faction, room.guest_faction]
+        : [room.guest_faction, room.host_faction];
+      factionOrder.forEach(function (factionId) {
+        var order = room.orders[factionId];
+        var actor = resolvedState.factions.find(function (faction) {
+          return faction.id === factionId;
+        });
+        if (!order) {
+          throw new Error("対戦相手の勢力または行動を確認できません。");
+        }
+        if (!actor || resolvedState.gameOver) {
+          var endedName = actor ? actor.name : factionId;
+          resolvedState.playerActionLog.unshift({
+            year: resolvedState.year,
+            month: resolvedState.month,
+            text: endedName + "：勢力が統合され行動できず"
+          });
+          return;
+        }
+        resolvedState.playerDistrictId = factionId;
+        resolvedState.actionPoints = resolvedState.actionPointsByFaction[factionId] || 2;
+        resolvedState.playerActionUsed = Boolean(resolvedState.playerActionUsedByFaction[factionId]);
+        var summary;
+        if (order.type === "domestic") {
+          var domesticOption = window.YOKOHAMA_GAME.getDomesticOptions(
+            resolvedState,
+            factionId
+          ).find(function (option) {
+            return option.id === order.actionId;
+          });
+          if (!domesticOption || !domesticOption.available) {
+            summary = "行動失敗：" + (domesticOption ? domesticOption.reason : "行動が見つかりません");
+          } else {
+            var domestic = window.YOKOHAMA_GAME.applyDomesticAction(
+              resolvedState,
+              order.actionId,
+              factionId
+            );
+            summary = domestic.name;
+          }
+        } else if (order.type === "diplomacy") {
+          var diplomacyOption = window.YOKOHAMA_DIPLOMACY.getActions(
+            resolvedState,
+            order.targetId,
+            factionId
+          ).find(function (option) {
+            return option.id === order.actionId;
+          });
+          if (!diplomacyOption || !diplomacyOption.available) {
+            summary = "外交失敗：" + (diplomacyOption ? diplomacyOption.reason : "行動が見つかりません");
+          } else {
+            var diplomacy = window.YOKOHAMA_DIPLOMACY.applyAction(
+              resolvedState,
+              order.targetId,
+              order.actionId,
+              factionId
+            );
+            summary = diplomacy.name;
+          }
+        } else if (order.type === "invasion") {
+          var invasionOption = window.YOKOHAMA_GAME.getInvasionOption(
+            resolvedState,
+            order.territoryId,
+            mapData,
+            factionId
+          );
+          if (!invasionOption.available) {
+            summary = "侵攻失敗：" + invasionOption.reason;
+          } else {
+            var invasion = window.YOKOHAMA_GAME.applyInvasion(
+              resolvedState,
+              order.territoryId,
+              mapData,
+              factionId
+            );
+            summary = invasion.victory ? "侵攻に勝利" : "侵攻に敗北";
+          }
+        } else if (order.type === "wait") {
+          summary = "静観";
+        } else {
+          throw new Error("対戦相手から不明な行動が届きました。");
+        }
+        resolvedState.playerActionLog.unshift({
+          year: resolvedState.year,
+          month: resolvedState.month,
+          text: actor.name + "：" + summary
+        });
+        resolvedState.news.unshift({
+          year: resolvedState.year,
+          month: resolvedState.month,
+          text: actor.name + "：" + summary
+        });
+      });
+
+      resolvedState.playerDistrictId = room.host_faction;
+      var cpuResult = window.YOKOHAMA_CPU.runTurn(resolvedState, mapData);
+      while (cpuResult.pendingIntervention) {
+        var allyId = resolvedState.humanFactionIds.find(function (factionId) {
+          var relation = window.YOKOHAMA_DIPLOMACY.getRelation(
+            resolvedState,
+            factionId,
+            cpuResult.request.targetFactionId
+          );
+          return relation && relation.allianceMonths > 0;
+        });
+        cpuResult = window.YOKOHAMA_CPU.resolveIntervention(
+          resolvedState,
+          mapData,
+          false,
+          Math.random,
+          allyId || room.host_faction
+        );
+      }
+      var cpuLogEntries = cpuResult.actions.map(function (action) {
+          return {
+            year: resolvedState.year,
+            month: resolvedState.month,
+            text: action.actorName + "：" +
+              (action.actionName || (action.victory ? "侵攻に勝利" : "侵攻に敗北"))
+          };
+        }).reverse();
+      resolvedState.cpuActionLog = cpuLogEntries.concat(
+        resolvedState.cpuActionLog || []
+      ).slice(0, 100);
+      var hostSurvives = resolvedState.factions.some(function (faction) {
+        return faction.id === room.host_faction;
+      });
+      var guestSurvives = resolvedState.factions.some(function (faction) {
+        return faction.id === room.guest_faction;
+      });
+      resolvedState.gameOver = !hostSurvives || !guestSurvives ||
+        resolvedState.factions.length === 1;
+      if (resolvedState.gameOver) {
+        resolvedState.gameStatus = hostSurvives ? "victory" : "defeat";
+      } else {
+        resolvedState.gameStatus = "playing";
+      }
+      window.YOKOHAMA_GAME.advanceMonth(resolvedState, true);
+      window.YOKOHAMA_DIPLOMACY.advanceMonth(resolvedState);
+      resolvedState.playerDistrictId = room.host_faction;
+      window.YOKOHAMA_ONLINE.publishTurn(
+        onlineRoom.code,
+        onlineRoom.turn,
+        resolvedState
+      ).then(function () {
+        onlineResolving = false;
+        pollOnlineRoom();
+      }).catch(function (error) {
+        onlineResolving = false;
+        showOnlineMatchMessage("月の確定に失敗しました: " + error.message);
+      });
+    } catch (error) {
+      onlineResolving = false;
+      showOnlineMatchMessage("行動の解決に失敗しました: " + error.message);
+    }
+  }
+
+  function submitOnlineOrder(order) {
+    if (!onlineRoom || !onlineRoom.guestFactionId || hasSubmittedOnlineOrder()) {
+      return;
+    }
+    onlineSubmitting = true;
+    renderDomesticActions();
+    renderDiplomacyActions();
+    renderInvasionActions();
+    window.YOKOHAMA_ONLINE.submitOrder(
+      onlineRoom.code,
+      onlineRoom.factionId,
+      onlineRoom.turn,
+      order
+    ).then(function (room) {
+      onlineSubmitting = false;
+      onlineRoom.orders = room.orders || {};
+      renderOnlineStatus();
+      renderDomesticActions();
+      renderDiplomacyActions();
+      renderInvasionActions();
+    }).catch(function (error) {
+      onlineSubmitting = false;
+      renderDomesticActions();
+      renderDiplomacyActions();
+      renderInvasionActions();
+      showOnlineMatchMessage("行動を送信できませんでした: " + error.message);
+    });
+  }
+
+  function showOnlineGameResult() {
+    var playerSurvives = gameState.factions.some(function (faction) {
+      return faction.id === playerDistrictId;
+    });
+    showGameResult(playerSurvives ? "victory" : "defeat");
+    document.getElementById("game-result-title").textContent =
+      playerSurvives ? "オンライン対戦に勝利" : "オンライン対戦に敗北";
+    document.getElementById("game-result-copy").textContent = playerSurvives
+      ? "対戦相手の勢力を統合しました。"
+      : "あなたの勢力は統合されました。";
   }
 
   function advanceMonth(actionSummary, allowNoAction) {
@@ -1002,12 +1577,35 @@
 
   document.getElementById("begin-selection").addEventListener("click", beginSelection);
   document.getElementById("start-game").addEventListener("click", startGame);
+  document.getElementById("create-online-room").addEventListener("click", function () {
+    if (!isOnlineConfigured()) {
+      showOnlineEntryMessage("オンライン対戦を使うには、supabase/README.mdに沿ってSupabaseと設定ファイルを準備してください。");
+      return;
+    }
+    beginOnlineSelection("create");
+  });
+  document.getElementById("join-online-room").addEventListener("click", function () {
+    if (!isOnlineConfigured()) {
+      showOnlineEntryMessage("オンライン対戦を使うには、supabase/README.mdに沿ってSupabaseと設定ファイルを準備してください。");
+      return;
+    }
+    var code = document.getElementById("online-room-code").value.trim().toUpperCase();
+    if (!/^[A-Z0-9]{6}$/.test(code)) {
+      showOnlineEntryMessage("部屋コードは英数字6文字で入力してください。");
+      return;
+    }
+    beginOnlineSelection("join", code);
+  });
   document.getElementById("load-game").addEventListener("click", loadGame);
   document.getElementById("manual-save").addEventListener("click", function () {
     saveGame(true);
   });
   document.getElementById("advance-month").addEventListener("click", function () {
-    advanceMonth();
+    if (onlineRoom) {
+      submitOnlineOrder({ type: "wait" });
+    } else {
+      advanceMonth();
+    }
   });
   document.getElementById("invasion-action").addEventListener("click", performInvasion);
   document.getElementById("join-intervention").addEventListener("click", function () {
@@ -1022,8 +1620,14 @@
     });
   });
   document.getElementById("return-title").addEventListener("click", function () {
+    if (onlinePollTimer) {
+      window.clearInterval(onlinePollTimer);
+      onlinePollTimer = null;
+    }
     mode = "title";
     gameState = null;
+    onlineRoom = null;
+    onlineSetupMode = null;
     playerDistrictId = null;
     selectedDistrictId = null;
     titleScreen.hidden = false;

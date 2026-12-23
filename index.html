@@ -51,11 +51,23 @@
           <button id="load-game" class="secondary-action load-action" type="button" disabled aria-describedby="load-hint">ロード</button>
         </div>
         <p id="load-hint" class="load-hint">セーブデータがない場合はロードできません。</p>
+        <section class="online-room-entry" aria-labelledby="online-heading">
+          <h3 id="online-heading">オンライン対戦（2人）</h3>
+          <button id="create-online-room" class="secondary-action" type="button">部屋を作成</button>
+          <div class="online-join-controls">
+            <label for="online-room-code">友人の部屋コード</label>
+            <input id="online-room-code" type="text" maxlength="6" autocomplete="off" placeholder="例: A1B2C3">
+            <button id="join-online-room" class="secondary-action" type="button">参加</button>
+          </div>
+          <p id="online-entry-message" class="online-message" aria-live="polite">
+            月ごとに1手を選び、両者が行動すると翌月へ進みます。オンライン機能にはSupabase設定が必要です。
+          </p>
+        </section>
         <div id="game-description" class="game-description" hidden>
           <p>横浜市の18区から自分の勢力を選んでスタートします。各区の人口・資金・経済力・軍事力・支持率を確認して、率いる区を決めましょう。</p>
         </div>
       </div>
-      <footer class="title-footer">ローカルプレイ • 起動時の外部通信なし</footer>
+      <footer class="title-footer">ローカルは通信なし • オンラインはSupabaseを利用</footer>
     </section>
 
     <section id="game-screen" aria-label="ゲーム画面" hidden>
@@ -85,6 +97,10 @@
       <button type="button" class="game-tab" data-tab="news" aria-pressed="false">ニュース</button>
       <button type="button" class="game-tab" data-tab="timeline" aria-pressed="false">年表</button>
     </nav>
+    <section id="online-match-status" class="online-match-status" aria-live="polite" hidden>
+      <strong id="online-room-label"></strong>
+      <p id="online-match-message"></p>
+    </section>
 
     <section class="intro" aria-labelledby="map-heading">
       <div>
@@ -265,7 +281,7 @@
 
     <footer class="page-footer">
       <span>横浜大戦争</span>
-      <span>ローカルプレイ • 起動時の外部通信なし</span>
+      <span>オンライン対戦はSupabaseを利用</span>
     </footer>
     </section>
   </main>
@@ -274,6 +290,8 @@
   <script src="js/game.js"></script>
   <script src="js/diplomacy.js"></script>
   <script src="js/cpu.js"></script>
+  <script src="js/supabase-config.js"></script>
+  <script src="js/online.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

@@ -307,7 +307,7 @@ window.YOKOHAMA_CPU = (function () {
     if (!state.cpuTurnProgress) {
       var random = randomSource || Math.random;
       var order = state.factions.filter(function (faction) {
-        return faction.id !== state.playerDistrictId;
+        return (state.humanFactionIds || [state.playerDistrictId]).indexOf(faction.id) === -1;
       }).map(function (faction) {
         return faction.id;
       });
@@ -321,19 +321,20 @@ window.YOKOHAMA_CPU = (function () {
     return continueTurn(state, mapData, randomSource || Math.random);
   }
 
-  function resolveIntervention(state, mapData, shouldJoin, randomSource) {
+  function resolveIntervention(state, mapData, shouldJoin, randomSource, playerFactionId) {
     var progress = state && state.cpuTurnProgress;
     var pending = progress && progress.pending;
     if (!pending) {
       throw new Error("There is no pending allied intervention.");
     }
 
+    var actingPlayerId = playerFactionId || state.playerDistrictId;
     var player = state.factions.find(function (faction) {
-      return faction.id === state.playerDistrictId;
+      return faction.id === actingPlayerId;
     });
     var relation = window.YOKOHAMA_DIPLOMACY.getRelation(
       state,
-      state.playerDistrictId,
+      actingPlayerId,
       pending.targetFactionId
     );
     if (!player || !relation || relation.allianceMonths <= 0) {

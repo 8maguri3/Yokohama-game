@@ -15,6 +15,37 @@ window.YOKOHAMA_GAME = (function () {
     { id: "taxCut", name: "減税", cost: 800, stat: "support", statName: "支持率", increase: 4, taxLoss: true, points: 1 }
   ];
 
+  function isPlayerFaction(state, factionId) {
+    return (state.humanFactionIds || [state.playerDistrictId]).indexOf(factionId) !== -1;
+  }
+
+  function hasPlayerUsedAction(state, factionId) {
+    if (state.playerActionUsedByFaction) {
+      return Boolean(state.playerActionUsedByFaction[factionId]);
+    }
+    return factionId === state.playerDistrictId && state.playerActionUsed;
+  }
+
+  function getActionPoints(state, factionId) {
+    if (state.actionPointsByFaction) {
+      return state.actionPointsByFaction[factionId] || 0;
+    }
+    return factionId === state.playerDistrictId ? (state.actionPoints || 0) : 0;
+  }
+
+  function spendActionPoints(state, factionId, points) {
+    if (state.actionPointsByFaction) {
+      state.actionPointsByFaction[factionId] = Math.max(
+        0,
+        getActionPoints(state, factionId) - points
+      );
+    }
+    if (factionId === state.playerDistrictId) {
+      state.actionPoints = Math.max(0, (state.actionPoints || 0) - points);
+      state.playerActionUsed = state.actionPoints === 0;
+    }
+  }
+
   function monthlyIncome(district) {
     var income = Math.floor(district.population * district.economy / 2);
     var traitEffect = district.trait && district.trait.effect;
@@ -162,10 +193,17 @@ window.YOKOHAMA_GAME = (function () {
       month: START_MONTH,
       turn: 1,
       playerDistrictId: playerDistrictId,
+      humanFactionIds: [playerDistrictId],
       factions: factions,
       playerActionUsed: false,
+      playerActionUsedByFaction: {},
       actionPoints: 2,
       actionPointsMax: 2,
+      actionPointsByFaction: (function () {
+        var points = {};
+        points[playerDistrictId] = 2;
+        return points;
+      }()),
       scenario: scenario,
       difficulty: difficulty,
       cpuStrength: cpuStrength,
@@ -198,11 +236,15 @@ window.YOKOHAMA_GAME = (function () {
       throw new Error("The faction does not exist or does not have enough funds.");
     }
 
-    if (factionId === state.playerDistrictId) {
-      if (state.playerActionUsed) {
+    if (isPlayerFaction(state, factionId)) {
+      state.playerActionUsedByFaction = state.playerActionUsedByFaction || {};
+      if (hasPlayerUsedAction(state, factionId)) {
         throw new Error("The player's action for this month has already been used.");
       }
-      state.playerActionUsed = true;
+      state.playerActionUsedByFaction[factionId] = true;
+      if (factionId === state.playerDistrictId) {
+        state.playerActionUsed = true;
+      }
     } else {
       state.cpuActionUsed = state.cpuActionUsed || {};
       if (state.cpuActionUsed[factionId]) {
@@ -234,8 +276,8 @@ window.YOKOHAMA_GAME = (function () {
     if (!actor) {
       throw new Error("The acting faction does not exist.");
     }
-    var actionUsed = actorId === state.playerDistrictId
-      ? state.playerActionUsed
+    var actionUsed = isPlayerFaction(state, actorId)
+      ? hasPlayerUsedAction(state, actorId)
       : Boolean(state.cpuActionUsed && state.cpuActionUsed[actorId]);
 
     return DOMESTIC_ACTIONS.map(function (action) {
@@ -244,7 +286,8 @@ window.YOKOHAMA_GAME = (function () {
       var reason = "";
       if (actionUsed) {
         reason = "今月の行動は完了";
-      } else if ((state.actionPoints || 0) < (action.points || 1)) {
+      } else if (isPlayerFaction(state, actorId) &&
+                 getActionPoints(state, actorId) < (action.points || 1)) {
         reason = "行動ポイント不足";
       } else if (actualIncrease <= 0) {
         reason = "能力値の上限";
@@ -289,9 +332,8 @@ window.YOKOHAMA_GAME = (function () {
     if (action.militaryIncrease) {
       actor.military = Math.min(100, actor.military + action.militaryIncrease);
     }
-    if (actorId === state.playerDistrictId) {
-      state.actionPoints = Math.max(0, (state.actionPoints || 0) - (action.points || 1));
-      state.playerActionUsed = state.actionPoints === 0;
+    if (isPlayerFaction(state, actorId)) {
+      spendActionPoints(state, actorId, action.points || 1);
     }
 
     return {
@@ -333,13 +375,13 @@ window.YOKOHAMA_GAME = (function () {
       }
     }
 
-    var actionUsed = actorId === state.playerDistrictId
-      ? state.playerActionUsed
+    var actionUsed = isPlayerFaction(state, actorId)
+      ? hasPlayerUsedAction(state, actorId)
       : Boolean(state.cpuActionUsed && state.cpuActionUsed[actorId]);
     if (!reason && actionUsed) {
       reason = "今月の行動は完了";
-    } else if (!reason && actorId === state.playerDistrictId &&
-               (state.actionPoints || 0) < 2) {
+    } else if (!reason && isPlayerFaction(state, actorId) &&
+               getActionPoints(state, actorId) < 2) {
       reason = "行動ポイント不足";
     } else if (!reason && actor && actor.funds < INVASION_COST) {
       reason = "資金不足";
@@ -403,8 +445,9 @@ window.YOKOHAMA_GAME = (function () {
     state.factions = state.factions.filter(function (faction) {
       return faction.id !== defender.id;
     });
-    if (defender.id === state.playerDistrictId) {
+    if (isPlayerFaction(state, defender.id)) {
       state.gameOver = true;
+      state.gameStatus = "defeat";
     }
     Object.keys(state.diplomacy).forEach(function (key) {
       if (key.split("|").indexOf(defender.id) !== -1) {
@@ -417,7 +460,7 @@ window.YOKOHAMA_GAME = (function () {
     if (playerTerritories.length === 0) {
       state.gameOver = true;
       state.gameStatus = "defeat";
-    } else if (attacker.id === state.playerDistrictId && state.factions.length === 1) {
+    } else if (isPlayerFaction(state, attacker.id) && state.factions.length === 1) {
       state.gameOver = true;
       state.gameStatus = "victory";
     }
@@ -463,9 +506,8 @@ window.YOKOHAMA_GAME = (function () {
     }
 
     recordFactionAction(state, actorId, option.cost, defender.name + "への侵攻");
-    if (actorId === state.playerDistrictId) {
-      state.actionPoints = Math.max(0, (state.actionPoints || 0) - 2);
-      state.playerActionUsed = state.actionPoints === 0;
+    if (isPlayerFaction(state, actorId)) {
+      spendActionPoints(state, actorId, 2);
     }
     if (victory) {
       integrateFaction(state, attacker, defender);
@@ -519,8 +561,13 @@ window.YOKOHAMA_GAME = (function () {
     }
     state.turn += 1;
     state.playerActionUsed = false;
+    state.playerActionUsedByFaction = {};
     state.cpuActionUsed = {};
     state.actionPoints = state.actionPointsMax || 2;
+    state.actionPointsByFaction = state.actionPointsByFaction || {};
+    (state.humanFactionIds || [state.playerDistrictId]).forEach(function (factionId) {
+      state.actionPointsByFaction[factionId] = state.actionPointsMax || 2;
+    });
 
     return {
       settledYear: settledYear,

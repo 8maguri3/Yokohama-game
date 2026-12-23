@@ -37,8 +37,11 @@ window.YOKOHAMA_DIPLOMACY = (function () {
     if (!relation) {
       return [];
     }
-    var actionUsed = actorId === state.playerDistrictId
-      ? state.playerActionUsed
+    var isPlayer = (state.humanFactionIds || [state.playerDistrictId]).indexOf(actorId) !== -1;
+    var actionUsed = isPlayer
+      ? state.playerActionUsedByFaction
+        ? Boolean(state.playerActionUsedByFaction[actorId])
+        : actorId === state.playerDistrictId && state.playerActionUsed
       : Boolean(state.cpuActionUsed && state.cpuActionUsed[actorId]);
 
     return ACTIONS.map(function (action) {
@@ -122,9 +125,16 @@ window.YOKOHAMA_DIPLOMACY = (function () {
     }
 
     window.YOKOHAMA_GAME.recordFactionAction(state, actorId, action.cost, action.label);
-    if (actorId === state.playerDistrictId) {
-      state.actionPoints = Math.max(0, (state.actionPoints || 0) - 1);
-      state.playerActionUsed = state.actionPoints === 0;
+    if ((state.humanFactionIds || [state.playerDistrictId]).indexOf(actorId) !== -1) {
+      state.actionPointsByFaction = state.actionPointsByFaction || {};
+      state.actionPointsByFaction[actorId] = Math.max(
+        0,
+        (state.actionPointsByFaction[actorId] || 0) - 1
+      );
+      if (actorId === state.playerDistrictId) {
+        state.actionPoints = Math.max(0, (state.actionPoints || 0) - 1);
+        state.playerActionUsed = state.actionPoints === 0;
+      }
     }
     switch (action.id) {
       case "friendship":

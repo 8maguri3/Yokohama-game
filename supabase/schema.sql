@@ -125,6 +125,7 @@ set search_path = ''
 as $$
 declare
   v_room public.online_rooms;
+  v_order_key_count integer;
 begin
   if auth.uid() is null then
     raise exception '匿名ログインが必要です。';
@@ -148,7 +149,10 @@ begin
      p_order->>'type' not in ('domestic', 'diplomacy', 'invasion', 'wait') then
     raise exception '行動の形式が正しくありません。';
   end if;
-  if pg_catalog.jsonb_object_length(p_order) > 3 or
+  select count(*) into v_order_key_count
+  from pg_catalog.jsonb_object_keys(p_order);
+
+  if v_order_key_count > 3 or
      (p_order->>'type' = 'domestic' and (
        p_order->>'actionId' is null or
        p_order->>'actionId' not in (
@@ -168,7 +172,7 @@ begin
        p_order->>'territoryId' is null or
        not (v_room.game_state->'territoryOwners' ? (p_order->>'territoryId'))
      )) or
-     (p_order->>'type' = 'wait' and pg_catalog.jsonb_object_length(p_order) <> 1) then
+     (p_order->>'type' = 'wait' and v_order_key_count <> 1) then
     raise exception '行動の内容が正しくありません。';
   end if;
   if v_room.orders ? p_faction_id then

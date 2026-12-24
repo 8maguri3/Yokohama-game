@@ -84,7 +84,7 @@
           <span class="turn-dot"></span>
           <span id="phase-badge-text">区を選択</span>
         </div>
-        <div id="action-points-badge" class="month-badge" hidden>行動P 2/2</div>
+        <div id="action-points-badge" class="month-badge" hidden>行動P 3/3</div>
       </div>
     </header>
 
@@ -156,6 +156,9 @@
           <div><dt>交通力</dt><dd><span id="stat-transport">—</span><small>/ 100</small></dd></div>
           <div><dt>固有能力</dt><dd id="stat-trait">—</dd></div>
           <div><dt>月間収入見込</dt><dd><span id="stat-monthly-income">—</span><small>G/月</small></dd></div>
+          <div><dt>月間支出見込</dt><dd><span id="stat-monthly-expense">—</span><small>G/月</small></dd></div>
+          <div><dt>月間収支見込</dt><dd><span id="stat-monthly-net">—</span><small>G/月</small></dd></div>
+          <div><dt>軍事維持費</dt><dd><span id="stat-maintenance">—</span><small>G/月</small></dd></div>
         </dl>
         <section id="relationship-panel" class="relationship-panel" aria-label="外交関係" hidden>
           <h4>外交関係</h4>
@@ -207,7 +210,7 @@
       <div class="invasion-actions">
         <button id="invasion-action" class="domestic-action" type="button" disabled>
           <span class="domestic-action-name">選択した区へ侵攻</span>
-          <span id="invasion-effect" class="domestic-action-effect">自動戦闘</span>
+          <span id="invasion-effect" class="domestic-action-effect">自動戦闘・消費2P・獲得は対象1区のみ</span>
           <span id="invasion-cost" class="domestic-action-cost"></span>
           <span id="invasion-status" class="domestic-action-status"></span>
         </button>
@@ -261,6 +264,18 @@
       </div>
     </section>
 
+    <section id="alliance-request-panel" class="alliance-request-panel" role="dialog" aria-modal="true" aria-labelledby="alliance-request-heading" aria-describedby="alliance-request-copy" hidden>
+      <div>
+        <p class="eyebrow">ALLIANCE REQUEST</p>
+        <h3 id="alliance-request-heading">同盟申請</h3>
+        <p id="alliance-request-copy" class="alliance-request-copy"></p>
+      </div>
+      <div class="intervention-actions">
+        <button id="accept-alliance" class="primary-action" type="button">同盟を受諾</button>
+        <button id="reject-alliance" class="secondary-action" type="button">同盟を拒否</button>
+      </div>
+    </section>
+
     <section id="turn-controls" class="turn-controls" aria-label="ターン進行" hidden>
       <div>
         <p class="eyebrow">MONTHLY SETTLEMENT</p>
@@ -287,6 +302,7 @@
   </main>
   <script src="js/data.js"></script>
   <script src="js/map-data.js"></script>
+  <script src="js/balance.js"></script>
   <script src="js/game.js"></script>
   <script src="js/diplomacy.js"></script>
   <script src="js/cpu.js"></script>

@@ -158,8 +158,8 @@
       var saveData = JSON.parse(savedText);
       if (saveData.version === 1) {
         saveData.version = 2;
-        saveData.state.actionPoints = saveData.state.actionPoints || 2;
-        saveData.state.actionPointsMax = saveData.state.actionPointsMax || 2;
+        saveData.state.actionPoints = saveData.state.actionPoints || 3;
+        saveData.state.actionPointsMax = saveData.state.actionPointsMax || 3;
         saveData.state.scenario = saveData.state.scenario || "independent";
         saveData.state.difficulty = saveData.state.difficulty || "normal";
         saveData.state.cpuStrength = saveData.state.cpuStrength || "normal";
@@ -176,6 +176,13 @@
       gameState = saveData.state;
       gameState.news = gameState.news || [];
       gameState.timeline = gameState.timeline || [];
+      gameState.actionPointsMax = gameState.actionPointsMax || 3;
+      if (gameState.actionPointsMax < 3) {
+        gameState.actionPointsMax = 3;
+      }
+      gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
+      gameState.actionPointsByFaction[playerDistrictId] =
+        gameState.actionPointsByFaction[playerDistrictId] || gameState.actionPointsMax;
       playerDistrictId = saveData.playerDistrictId;
       selectedDistrictId = saveData.selectedDistrictId &&
         districts.some(function (district) {
@@ -249,6 +256,9 @@
           "同盟国が攻撃されたため、参戦するか選択してください。";
         document.getElementById("turn-message").textContent =
           "参戦確認を再表示しています。";
+      }
+      if (gameState.pendingAllianceRequest) {
+        renderAllianceRequest(gameState.pendingAllianceRequest);
       }
       updateDetails(districts.find(function (district) {
         return district.id === selectedDistrictId;
@@ -338,6 +348,18 @@
       displayedDistrict.trait ? displayedDistrict.trait.name : "なし";
     document.getElementById("stat-monthly-income").textContent =
       window.YOKOHAMA_GAME.monthlyIncome(displayedDistrict).toLocaleString("ja-JP");
+    var maintenance = Math.floor(
+      displayedDistrict.military * 7 +
+      displayedDistrict.population * 2 +
+      Math.max(0, displayedDistrict.military - 70) * 3
+    );
+    var monthlyIncome = window.YOKOHAMA_GAME.monthlyIncome(displayedDistrict);
+    document.getElementById("stat-maintenance").textContent =
+      maintenance.toLocaleString("ja-JP");
+    document.getElementById("stat-monthly-expense").textContent =
+      maintenance.toLocaleString("ja-JP");
+    document.getElementById("stat-monthly-net").textContent =
+      (monthlyIncome - maintenance).toLocaleString("ja-JP");
     document.getElementById("detail-footer-text").textContent = isPlaying
       ? (isPlayer ? "プレイヤー勢力" : "CPU勢力")
       : "初期状態では全18区が独立";
@@ -426,7 +448,7 @@
     }
     document.getElementById("action-points-badge").hidden = false;
     document.getElementById("action-points-badge").textContent =
-      "行動P " + (gameState.actionPoints || 0) + "/" + (gameState.actionPointsMax || 2);
+      "行動P " + (gameState.actionPoints || 0) + "/" + (gameState.actionPointsMax || 3);
   }
 
   function renderCpuLog(actions) {
@@ -561,6 +583,64 @@
     });
   }
 
+  function renderAllianceRequest(request) {
+    var panel = document.getElementById("alliance-request-panel");
+    if (!request) {
+      panel.hidden = true;
+      document.body.classList.remove("has-intervention");
+      return;
+    }
+    panel.hidden = false;
+    document.body.classList.add("has-intervention");
+    document.getElementById("alliance-request-copy").textContent =
+      request.applicantName + "から同盟申請があります。\n" +
+      "友好度 " + request.friendship + "/100、相手の軍事力 " + request.applicantMilitary +
+      "、経済力 " + request.applicantEconomy + "、領土数 " +
+      request.applicantTerritories + "。\n" +
+      "メリット：侵攻時の防衛支援と友好関係の安定。デメリット：条約期間中は敵対的な外交を一部行えません。";
+    window.requestAnimationFrame(function () {
+      document.getElementById("accept-alliance").focus();
+    });
+  }
+
+  function resolveAllianceRequest(accepted) {
+    if (!gameState || !gameState.pendingAllianceRequest) {
+      return;
+    }
+    var request = gameState.pendingAllianceRequest;
+    var result = window.YOKOHAMA_DIPLOMACY.resolveAllianceRequest(
+      gameState,
+      accepted
+    );
+    renderAllianceRequest(null);
+    document.body.classList.remove("has-intervention");
+    addPlayerLog(
+      request.applicantName + "の同盟申請を" +
+      (accepted ? "受諾" : "拒否") + "しました"
+    );
+    renderPlayerLog();
+    document.getElementById("turn-message").textContent =
+      request.applicantName + "の同盟申請：" +
+      (accepted ? "受諾" : "拒否") + "しました。";
+    if (gameState.cpuTurnProgress) {
+      delete gameState.cpuTurnProgress.pendingAlliance;
+      var cpuResult = window.YOKOHAMA_CPU.runTurn(gameState, mapData);
+      renderCpuLog(cpuResult.actions);
+      if (cpuResult.pendingAlliance) {
+        renderAllianceRequest(cpuResult.request);
+        return;
+      }
+      if (cpuResult.pendingIntervention) {
+        renderIntervention(cpuResult.request);
+        return;
+      }
+      advanceMonth(
+        request.applicantName + "の同盟申請を" +
+        (accepted ? "受諾" : "拒否")
+      );
+    }
+  }
+
   function showGameResult(status) {
     var panel = document.getElementById("game-result-panel");
     if (!panel) {
@@ -572,6 +652,7 @@
     document.getElementById("invasion-panel").hidden = true;
     document.getElementById("action-history-section").hidden = true;
     document.getElementById("intervention-panel").hidden = true;
+    document.getElementById("alliance-request-panel").hidden = true;
     document.getElementById("turn-controls").hidden = true;
     document.getElementById("game-tabs").hidden = true;
     document.querySelector(".intro").hidden = true;
@@ -620,7 +701,9 @@
       cost.textContent = "費用 " + option.cost.toLocaleString("ja-JP") + " G";
       var status = document.createElement("span");
       status.className = "domestic-action-status";
-      status.textContent = option.available ? "今月の行動に使用" : option.reason;
+      status.textContent = option.available
+        ? "消費 " + (option.points || 1) + "Pで実行"
+        : option.reason;
 
       button.appendChild(name);
       button.appendChild(effect);
@@ -670,18 +753,18 @@
       actionMessage.textContent = "今月の行動を1つ選んで送信してください。";
       advanceButton.disabled = false;
       advanceButton.textContent = "静観を送信";
-    } else if (gameState.playerActionUsed) {
-      actionMessage.textContent = "今月の行動は完了しました。次の月へ進めます。";
+    } else if (gameState.actionPoints <= 0) {
+      actionMessage.textContent = "行動ポイントを使い切りました。ターン終了して次の月へ進めます。";
       advanceButton.disabled = false;
-      advanceButton.textContent = "次の月へ";
+      advanceButton.textContent = "ターン終了";
     } else if (!hasAvailableAction()) {
-      actionMessage.textContent = "実行できる内政・外交・侵攻がありません。行動せず次の月へ進めます。";
+      actionMessage.textContent = "実行できる行動がありません。ターン終了して次の月へ進めます。";
       advanceButton.disabled = false;
-      advanceButton.textContent = "次の月へ";
+      advanceButton.textContent = "ターン終了";
     } else {
-      actionMessage.textContent = "内政・外交・侵攻から1つ選ぶと、今月の行動が完了します。";
-      advanceButton.disabled = true;
-      advanceButton.textContent = "行動を選択してください";
+      actionMessage.textContent = "残り行動ポイントを使って、内政・外交・侵攻から行動できます。";
+      advanceButton.disabled = false;
+      advanceButton.textContent = "ターン終了";
     }
   }
 
@@ -719,7 +802,9 @@
       cost.textContent = "費用 " + option.cost.toLocaleString("ja-JP") + " G";
       var status = document.createElement("span");
       status.className = "domestic-action-status";
-      status.textContent = option.available ? "今月の行動に使用" : option.reason;
+      status.textContent = option.available
+        ? "消費1Pで申請"
+        : option.reason;
 
       button.appendChild(name);
       button.appendChild(effect);
@@ -754,7 +839,7 @@
     document.getElementById("invasion-cost").textContent =
       "費用 " + option.cost.toLocaleString("ja-JP") + " G";
     document.getElementById("invasion-status").textContent =
-      option.available ? "今月の行動に使用" : option.reason;
+      option.available ? "消費2P・勝利時は対象1区のみ獲得" : option.reason;
     button.disabled = !option.available;
     button.disabled = button.disabled ||
       Boolean(onlineRoom && (!onlineRoom.guestFactionId || hasSubmittedOnlineOrder()));
@@ -777,17 +862,14 @@
     var summary = result.name + "を実施し、" + result.statName + "が" +
       result.oldValue + "から" + result.newValue + "に上昇（費用 " +
       result.cost.toLocaleString("ja-JP") + " G）";
-    if (gameState.actionPoints <= 0) {
-      advanceMonth(summary);
-    } else {
-      updateActionPoints();
-      document.getElementById("phase-copy").textContent = summary;
-      document.getElementById("turn-message").textContent =
-        summary + "。行動ポイントが残っています。";
-      updateDetails(gameState.factions.find(function (item) {
-        return item.id === playerDistrictId;
-      }));
-    }
+    updateActionPoints();
+    document.getElementById("phase-copy").textContent = summary;
+    document.getElementById("turn-message").textContent = gameState.actionPoints <= 0
+      ? summary + "。行動ポイントを使い切りました。ターン終了できます。"
+      : summary + "。行動ポイントが " + gameState.actionPoints + " 残っています。";
+    updateDetails(gameState.factions.find(function (item) {
+      return item.id === playerDistrictId;
+    }));
   }
 
   function performDiplomaticAction(targetId, actionId) {
@@ -803,24 +885,41 @@
       return;
     }
 
-    var result = window.YOKOHAMA_DIPLOMACY.applyAction(gameState, targetId, actionId);
     var target = gameState.factions.find(function (faction) {
       return faction.id === targetId;
     });
+    var result;
+    if (actionId === "alliance") {
+      var allianceResult = window.YOKOHAMA_DIPLOMACY.requestAlliance(
+        gameState,
+        playerDistrictId,
+        targetId
+      );
+      if (allianceResult.status === "pending") {
+        renderAllianceRequest(allianceResult.request);
+        return;
+      }
+      if (allianceResult.status === "rejected") {
+        addPlayerLog(target.name + "が同盟申請を拒否しました");
+        renderPlayerLog();
+        updateDetails(target);
+        return;
+      }
+      result = allianceResult.result;
+    } else {
+      result = window.YOKOHAMA_DIPLOMACY.applyAction(gameState, targetId, actionId);
+    }
     addPlayerLog(target.name + "に" + result.name + "（費用 " +
       result.cost.toLocaleString("ja-JP") + " G）");
     renderPlayerLog();
     var summary = target.name + "に対して" + result.name + "を実施（費用 " +
       result.cost.toLocaleString("ja-JP") + " G）";
-    if (gameState.actionPoints <= 0) {
-      advanceMonth(summary);
-    } else {
-      updateActionPoints();
-      document.getElementById("phase-copy").textContent = summary;
-      document.getElementById("turn-message").textContent =
-        summary + "。行動ポイントが残っています。";
-      updateDetails(target);
-    }
+    updateActionPoints();
+    document.getElementById("phase-copy").textContent = summary;
+    document.getElementById("turn-message").textContent = gameState.actionPoints <= 0
+      ? summary + "。行動ポイントを使い切りました。ターン終了できます。"
+      : summary + "。行動ポイントが " + gameState.actionPoints + " 残っています。";
+    updateDetails(target);
   }
 
   function performInvasion() {
@@ -844,20 +943,17 @@
       result.attackerPower.toFixed(1) + "、防御戦力 " +
       result.defenderPower.toFixed(1) + "。";
     invasionSummary += result.victory
-      ? result.defenderName + "を統合しました。残存勢力 " + result.factionCount + "。"
+      ? territory.name + "を獲得しました。残りの領土は維持されます。残存勢力 " + result.factionCount + "。"
       : result.defenderName + "への侵攻に失敗しました。";
     invasionSummary += "費用 " + result.cost.toLocaleString("ja-JP") + " G";
     addPlayerLog(invasionSummary);
     renderPlayerLog();
-    if (gameState.actionPoints <= 0) {
-      advanceMonth(invasionSummary);
-    } else {
-      updateActionPoints();
-      document.getElementById("phase-copy").textContent = invasionSummary;
-      document.getElementById("turn-message").textContent =
-        invasionSummary + "。行動ポイントが残っています。";
-      updateDetails(territory);
-    }
+    updateActionPoints();
+    document.getElementById("phase-copy").textContent = invasionSummary;
+    document.getElementById("turn-message").textContent = gameState.actionPoints <= 0
+      ? invasionSummary + "。行動ポイントを使い切りました。ターン終了できます。"
+      : invasionSummary + "。行動ポイントが " + gameState.actionPoints + " 残っています。";
+    updateDetails(territory);
   }
 
   function selectDistrict(id) {
@@ -942,7 +1038,7 @@
     document.getElementById("turn-controls").hidden = false;
     document.getElementById("turn-message").textContent = onlineRoom
       ? "毎月1つ行動を選び、両者が送信すると月が進みます。"
-      : "行動ポイントは各月2です。ポイントを使い切るか、手動で月を進めます。";
+      : "行動ポイントは各月3です。ポイントを使い切るか、ターン終了できます。";
     document.getElementById("action-history-section").hidden = true;
     updateDetails(playerDistrict);
     renderNews();
@@ -1008,11 +1104,11 @@
         gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
         gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
         gameState.actionPointsByFaction[result.room.guest_faction] =
-          gameState.actionPointsMax || 2;
+          gameState.actionPointsMax || 3;
         playerDistrictId = factionId;
         gameState.playerDistrictId = factionId;
         gameState.actionPoints = gameState.actionPointsByFaction[factionId] ||
-          gameState.actionPointsMax || 2;
+          gameState.actionPointsMax || 3;
         gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[factionId]);
         selectedDistrictId = factionId;
         onlineRoom = {
@@ -1063,7 +1159,7 @@
         gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
         gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
         gameState.actionPointsByFaction[playerDistrictId] =
-          gameState.actionPointsByFaction[playerDistrictId] || gameState.actionPointsMax || 2;
+          gameState.actionPointsByFaction[playerDistrictId] || gameState.actionPointsMax || 3;
         gameState.playerDistrictId = playerDistrictId;
         gameState.actionPoints = gameState.actionPointsByFaction[playerDistrictId];
         gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[playerDistrictId]);
@@ -1185,9 +1281,9 @@
       gameState.playerActionUsedByFaction = gameState.playerActionUsedByFaction || {};
       gameState.actionPointsByFaction = gameState.actionPointsByFaction || {};
       gameState.actionPointsByFaction[room.host_faction] =
-        gameState.actionPointsByFaction[room.host_faction] || gameState.actionPointsMax || 2;
+        gameState.actionPointsByFaction[room.host_faction] || gameState.actionPointsMax || 3;
       gameState.actionPointsByFaction[room.guest_faction] =
-        gameState.actionPointsByFaction[room.guest_faction] || gameState.actionPointsMax || 2;
+        gameState.actionPointsByFaction[room.guest_faction] || gameState.actionPointsMax || 3;
 
       if (room.game_state.turn !== onlineRoom.turn) {
         gameState = room.game_state;
@@ -1197,7 +1293,7 @@
         playerDistrictId = onlineRoom.factionId;
         gameState.playerDistrictId = playerDistrictId;
         gameState.actionPoints = gameState.actionPointsByFaction[playerDistrictId] ||
-          gameState.actionPointsMax || 2;
+          gameState.actionPointsMax || 3;
         gameState.playerActionUsed = Boolean(gameState.playerActionUsedByFaction[playerDistrictId]);
         onlineRoom.turn = room.game_state.turn;
         onlineRoom.orders = {};
@@ -1266,7 +1362,7 @@
           return;
         }
         resolvedState.playerDistrictId = factionId;
-        resolvedState.actionPoints = resolvedState.actionPointsByFaction[factionId] || 2;
+        resolvedState.actionPoints = resolvedState.actionPointsByFaction[factionId] || 3;
         resolvedState.playerActionUsed = Boolean(resolvedState.playerActionUsedByFaction[factionId]);
         var summary;
         if (order.type === "domestic") {
@@ -1452,6 +1548,13 @@
     if (!gameState.cpuTurnProgress) {
       var cpuResult = window.YOKOHAMA_CPU.runTurn(gameState, mapData);
       renderCpuLog(cpuResult.actions);
+      if (cpuResult.pendingAlliance) {
+        renderAllianceRequest(cpuResult.request);
+        saveGame(false);
+        document.getElementById("turn-message").textContent =
+          "CPUから同盟申請が届いています。受諾または拒否を選択してください。";
+        return;
+      }
       if (cpuResult.pendingIntervention) {
         renderIntervention(cpuResult.request);
         saveGame(false);
@@ -1604,7 +1707,7 @@
     if (onlineRoom) {
       submitOnlineOrder({ type: "wait" });
     } else {
-      advanceMonth();
+      advanceMonth("ターン終了", true);
     }
   });
   document.getElementById("invasion-action").addEventListener("click", performInvasion);
@@ -1613,6 +1716,12 @@
   });
   document.getElementById("decline-intervention").addEventListener("click", function () {
     resolveCpuIntervention(false);
+  });
+  document.getElementById("accept-alliance").addEventListener("click", function () {
+    resolveAllianceRequest(true);
+  });
+  document.getElementById("reject-alliance").addEventListener("click", function () {
+    resolveAllianceRequest(false);
   });
   document.querySelectorAll(".game-tab").forEach(function (tab) {
     tab.addEventListener("click", function () {

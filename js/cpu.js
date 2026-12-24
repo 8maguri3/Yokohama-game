@@ -205,6 +205,14 @@ window.YOKOHAMA_CPU = (function () {
   }
 
   function makeProgressResult(state, progress, pending) {
+    if (progress.pendingAlliance) {
+      state.pendingAllianceRequest = progress.pendingAlliance;
+      return {
+        pendingAlliance: true,
+        request: progress.pendingAlliance,
+        actions: progress.actions
+      };
+    }
     if (pending) {
       return {
         pendingIntervention: true,
@@ -247,21 +255,48 @@ window.YOKOHAMA_CPU = (function () {
           actionName: domestic.name
         });
       } else if (choice.type === "diplomacy") {
-        var diplomatic = window.YOKOHAMA_DIPLOMACY.applyAction(
-          state,
-          choice.targetId,
-          choice.actionId,
-          actor.id
-        );
+        var diplomatic;
+        if (choice.actionId === "alliance") {
+          diplomatic = window.YOKOHAMA_DIPLOMACY.requestAlliance(
+            state,
+            actor.id,
+            choice.targetId
+          );
+        } else {
+          diplomatic = window.YOKOHAMA_DIPLOMACY.applyAction(
+            state,
+            choice.targetId,
+            choice.actionId,
+            actor.id
+          );
+        }
         var diplomaticTarget = state.factions.find(function (faction) {
           return faction.id === choice.targetId;
         });
-        progress.actions.push({
-          type: "diplomacy",
-          actorName: actor.name,
-          targetName: diplomaticTarget.name,
-          actionName: diplomatic.name
-        });
+        if (diplomatic.status === "pending") {
+          progress.pendingAlliance = diplomatic.request;
+          progress.actions.push({
+            type: "diplomacy",
+            actorName: actor.name,
+            targetName: diplomaticTarget.name,
+            actionName: "同盟を申請"
+          });
+          return makeProgressResult(state, progress, null);
+        } else if (diplomatic.status === "rejected") {
+          progress.actions.push({
+            type: "diplomacy",
+            actorName: actor.name,
+            targetName: diplomaticTarget.name,
+            actionName: "同盟申請を拒否されました"
+          });
+        } else {
+          progress.actions.push({
+            type: "diplomacy",
+            actorName: actor.name,
+            targetName: diplomaticTarget.name,
+            actionName: diplomatic.result ? diplomatic.result.name : diplomatic.name
+          });
+        }
       } else if (choice.type === "invasion") {
         var targetFactionId = state.territoryOwners[choice.territoryId];
         var target = state.factions.find(function (faction) {

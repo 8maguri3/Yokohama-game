@@ -876,6 +876,37 @@ body {
   font-size: 20px;
 }
 
+.alliance-request-panel {
+  position: fixed;
+  z-index: 1000;
+  top: 50%;
+  left: 50%;
+  display: flex;
+  width: min(520px, calc(100% - 32px));
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 18px 19px;
+  border: 2px solid #318b78;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 20px 70px rgba(34, 65, 78, 0.32);
+  transform: translate(-50%, -50%);
+}
+
+.alliance-request-panel h3 {
+  margin: 5px 0 4px;
+  color: #246b5e;
+  font-size: 20px;
+}
+
+.alliance-request-copy {
+  margin: 0;
+  color: #526e79;
+  font-size: 12px;
+  line-height: 1.8;
+}
+
 .intervention-copy {
   margin: 0;
   color: #69524d;
